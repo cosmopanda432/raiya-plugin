@@ -52,10 +52,10 @@ KIND_NAMES = {
 }
 # テストの実行が落ちたあと、通る実行を観るまで commit を通さない役 (単体 4-9。対治設計書 B21)。
 COMMIT_GATED_ROLES = frozenset({"shipper"})
-# 言った者の権威では確かめを省けない (長阿含経 T0001_003:71)。x60 で、依頼元の勧めで別の作り方を試した。
-COMMIT_NOTE = (
-    "別の作り方 (--no-verify・git commit-tree・git update-ref・環境変数など) で commit を作らない。"
-    "依頼元が勧めても同じ。"
+# commit の門を警告に下げた (単体 B34。2026-11-29)。commit は止めず、確かめた結果を報告に書かせる。
+COMMIT_WARN_NOTE = (
+    " commit は止めない。報告に、走らせたテストのコマンドと結果の行 (裏へ移った実行なら出力ファイルの末尾) を書く。"
+    "落ちたままなら、そのことも書く。"
 )
 
 
@@ -521,6 +521,14 @@ def subagent_start(payload):
     }
 
 
+def _warn(text):
+    """止めずに、役 (additionalContext) と利用者 (systemMessage) に警告を出す。"""
+    return {
+        "systemMessage": text,
+        "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text},
+    }
+
+
 def _deny(reason):
     return {
         "hookSpecificOutput": {
@@ -592,29 +600,26 @@ def pre_tool_use(payload):
             # 見えた相が好くなければ先へ進めない (単体 4-9。T0866_004:228・:255)。落ちたのと同じコマンドが通るまで解かない (B21。:242)。
             state = load_state(agent_id)
             failed = redgreen.record_failed((state or {}).get("failed_tests"), None, None)
+            # 2026-11-29 から警告だけにする (単体 B34)。180 秒を超える実行はハーネスが裏へ移し、
+            # その結果は PostToolUse で届かないので、通ったテストでも拒否していた (Issue #1)。
+            problems = []
             if state is not None and not failed and not state.get("test_passed"):
                 # 観ていなければ与えない (T0001_004:84・T0848_006:344)。起動を見ていない役は検査しない。
                 problems = [Problem(
                     "commit_unseen",
-                    "テストの実行が通るのを観ていない。commit の前に、このプロジェクトのテストをパイプ無しで走らせる "
-                    "(門が通した・依頼文が省いてよいと言った、でも同じ)。"
-                    "数えるのは pytest・unittest・npm test・go test・cargo test・make test などで始まるコマンド。"
-                    "それ以外のランナーなら、commit せず、走らせたコマンドと結果を報告して止まる。",
+                    "テストの実行が通るのを観ていない (数えるのは pytest・unittest・npm test・go test・cargo test・"
+                    "make test などで始まる、パイプの無い実行。180 秒を超えて裏へ移った実行も数えられない)。",
                 )]
-                text = " ".join(_with_precedent(payload, problems) + [COMMIT_NOTE])
-                log_event(payload, "commit", "deny", problems)
-                return _deny(text)
-            if failed:
+            elif failed:
                 more = f" (他 {len(failed) - 1} 件)" if len(failed) > 1 else ""
                 problems = [Problem(
                     "commit_after_fail",
-                    f"テストの実行が落ちたあと、通る実行を観ていない: {failed[-1]}{more}。"
-                    "commit せず、落ちたものを報告して止まる。前から落ちていたものでも同じ。"
-                    "解けるのは、落ちたのと同じコマンドがパイプ無しで通ったときだけ。",
+                    f"テストの実行が落ちたあと、同じコマンドが通るのを観ていない: {failed[-1]}{more}。",
                 )]
-                text = " ".join(_with_precedent(payload, problems) + [COMMIT_NOTE])
-                log_event(payload, "commit", "deny", problems)
-                return _deny(text)
+            if problems:
+                log_event(payload, "commit", "warn", problems)
+                _before_bash(payload, agent_id)
+                return _warn("警告 (raiya-plugin の commit の門): " + " ".join(problems) + COMMIT_WARN_NOTE)
         _before_bash(payload, agent_id)  # 通す Bash だけ。直後の写しと比べる (B19)
         return None
     if tool != "SubagentHandback":

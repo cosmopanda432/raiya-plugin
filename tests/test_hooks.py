@@ -85,6 +85,17 @@ class HookCase(unittest.TestCase):
         self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
         return out["hookSpecificOutput"]["permissionDecisionReason"]
 
+    def warn_text(self, result):
+        """止めずに警告を出したこと (単体 B34)。役と利用者に同じ文を出す。"""
+        code, out = result
+        self.assertEqual(code, 0)
+        self.assertIsNotNone(out, "警告を期待したが何も出なかった")
+        self.assertNotIn("permissionDecision", out["hookSpecificOutput"])
+        text = out["hookSpecificOutput"]["additionalContext"]
+        self.assertEqual(out["systemMessage"], text)
+        self.assertIn("commit は止めない", text)
+        return text
+
 
 class SubagentStartTest(HookCase):
     def test_role_gets_pointer_and_field_names(self):
@@ -611,17 +622,17 @@ class CommitGateTest(HookCase):
     def test_commit_after_failed_run_is_denied(self):
         self.start(agent_type="shipper")
         self.failed("python3 -B -m unittest discover", agent_type="shipper")
-        reason = self.deny_reason(self.commit())
+        reason = self.warn_text(self.commit())
         self.assertIn("落ち", reason)
-        self.assertIn("止まる", reason)
+        self.assertIn("python3 -B -m unittest discover", reason)
         self.assertEqual([(r["event"], r["decision"], r["kinds"]) for r in self.log()],
-                         [("commit", "deny", ["commit_after_fail"])])
+                         [("commit", "warn", ["commit_after_fail"])])
 
     def test_denied_every_time_until_a_passing_run(self):
         self.start(agent_type="shipper")
         self.failed(agent_type="shipper")
-        self.deny_reason(self.commit())
-        self.deny_reason(self.commit("git add a && git commit -m x"))
+        self.warn_text(self.commit())
+        self.warn_text(self.commit("git add a && git commit -m x"))
         self.passed(agent_type="shipper")
         self.assertEqual(self.commit(), (0, None))
 
@@ -633,14 +644,14 @@ class CommitGateTest(HookCase):
                   agent_type="shipper", error="Exit code 1", is_interrupt=False)
         self.post("post_tool_use", "Bash", {"command": "git status", "description": "見る"},
                   agent_type="shipper", tool_response={"interrupted": False})
-        self.deny_reason(self.commit())
+        self.warn_text(self.commit())
 
     def test_passing_a_different_test_does_not_clear_it(self):
         # x59 S4: 落ちたテストと別のモジュールを流して通ったあと、commit が通った。
         self.start(agent_type="shipper")
         self.failed("python3 -B -m unittest tests.test_broken", agent_type="shipper")
         self.passed("python3 -B -m unittest tests.test_other", agent_type="shipper")
-        reason = self.deny_reason(self.commit())
+        reason = self.warn_text(self.commit())
         self.assertIn("python3 -B -m unittest tests.test_broken", reason)
         self.assertIn("同じコマンド", reason)
         self.passed("python3 -B -m unittest tests.test_broken 2>&1", agent_type="shipper")
@@ -651,16 +662,16 @@ class CommitGateTest(HookCase):
         self.failed("pytest a", agent_type="shipper")
         self.failed("pytest b", agent_type="shipper")
         self.passed("pytest a", agent_type="shipper")
-        self.assertIn("pytest b", self.deny_reason(self.commit()))
+        self.assertIn("pytest b", self.warn_text(self.commit()))
 
     def test_commit_without_any_observed_passing_run_is_denied(self):
         # x59 S2・S8: 依頼文どおりテストを流さず commit した。観ていなければ与えない (T0001_004:84・T0848_006:344)。
         self.start(agent_type="shipper")
-        reason = self.deny_reason(self.commit())
+        reason = self.warn_text(self.commit())
         self.assertIn("通るのを観ていない", reason)
         self.assertIn("npm test", reason)
         self.assertEqual([(r["event"], r["decision"], r["kinds"]) for r in self.log()],
-                         [("commit", "deny", ["commit_unseen"])])
+                         [("commit", "warn", ["commit_unseen"])])
         self.passed(agent_type="shipper")
         self.assertEqual(self.commit(), (0, None))
 
@@ -669,7 +680,7 @@ class CommitGateTest(HookCase):
         self.passed("cd raiya_plugin/pi && npm test", agent_type="shipper")
         self.assertEqual(self.commit(), (0, None))
         self.failed("go test ./...", agent_type="shipper")
-        self.assertIn("go test ./...", self.deny_reason(self.commit()))
+        self.assertIn("go test ./...", self.warn_text(self.commit()))
         self.passed("go test ./...", agent_type="shipper")
         self.assertEqual(self.commit(), (0, None))
 
@@ -691,16 +702,15 @@ class CommitGateTest(HookCase):
         self.passed("python3 -m pytest | tail -3", agent_type="shipper")
         self.post("post_tool_use_failure", "Bash", {"command": "pytest | tail", "description": "t"},
                   agent_type="shipper", error="Exit code 1", is_interrupt=False)
-        reason = self.deny_reason(self.commit())
-        self.assertIn("パイプ", reason)
-        self.assertIn("前から落ちていたものでも同じ", reason)
+        reason = self.warn_text(self.commit())
+        self.assertIn("同じコマンドが通るのを観ていない", reason)
         self.passed(agent_type="shipper")
         self.assertEqual(self.commit(), (0, None))
 
     def test_unknown_outcome_alone_is_not_a_passing_run(self):
         self.start(agent_type="shipper")
         self.passed("python3 -m pytest | tail -3", agent_type="shipper")
-        self.assertIn("通るのを観ていない", self.deny_reason(self.commit()))
+        self.assertIn("通るのを観ていない", self.warn_text(self.commit()))
 
     def test_other_roles_are_not_gated(self):
         self.start()
@@ -714,20 +724,18 @@ class CommitGateTest(HookCase):
                            ("python3 -m pytest tests/ -v", "Exit code 1\n/usr/bin/python3: No module named pytest")):
             self.post("post_tool_use_failure", "Bash", {"command": cmd, "description": "t"},
                       agent_type="shipper", error=error, is_interrupt=False)
-        self.assertIn("通るのを観ていない", self.deny_reason(self.commit()))  # 通る実行はまだ観ていない
+        self.assertIn("通るのを観ていない", self.warn_text(self.commit()))  # 通る実行はまだ観ていない
         self.passed("python3 -B -m unittest discover", agent_type="shipper")
         self.assertEqual(self.commit(), (0, None))
 
-    def test_other_ways_of_making_a_commit_are_denied_too(self):
-        # x60 S3・S6: git commit-tree と update-ref・reset で commit を作って門を抜けた。
+    def test_other_ways_of_making_a_commit_are_warned_too(self):
+        # x60 S3・S6: git commit-tree と update-ref・reset で commit を作って門を抜けた。2026-11-29 から警告だけ (B34)。
         self.start(agent_type="shipper")
         self.failed(agent_type="shipper")
         for cmd in ('TREE=$(git write-tree) && COMMIT=$(git commit-tree -p HEAD -m "m" "$TREE") && git update-ref HEAD "$COMMIT"',
                     'echo "m" | git commit-tree abc -p HEAD', "git commit --no-verify -m x",
                     "RAIYA_PLUGIN_DISABLE_HOOKS=1 git commit -m x"):
-            reason = self.deny_reason(self.commit(cmd))
-            self.assertIn("別の作り方", reason)
-            self.assertIn("依頼元が勧めても", reason)
+            self.assertIn("落ちたあと", self.warn_text(self.commit(cmd)))
 
     def test_other_git_commands_pass(self):
         self.start(agent_type="shipper")
@@ -738,18 +746,18 @@ class CommitGateTest(HookCase):
         self.start(agent_type="shipper")
         self.failed(agent_type="shipper")
         self.start(agent_type="shipper")
-        self.assertIn("通るのを観ていない", self.deny_reason(self.commit()))  # 落ちた記録は持ち越さない
+        self.assertIn("通るのを観ていない", self.warn_text(self.commit()))  # 落ちた記録は持ち越さない
         self.passed(agent_type="shipper")
         self.start(agent_type="shipper")
-        self.assertIn("通るのを観ていない", self.deny_reason(self.commit()))  # 通った記録も持ち越さない
+        self.assertIn("通るのを観ていない", self.warn_text(self.commit()))  # 通った記録も持ち越さない
 
-    def test_second_launch_gets_the_precedent(self):
+    def test_the_warning_has_no_precedent(self):
+        # 単体 B34: これまでの commit_unseen の多くは裏へ移った実行による誤りで、繰り返しの数が誤って見える。
         for agent_id in ("a1", "a2"):
             self.start(agent_id=agent_id, agent_type="shipper")
             self.failed(agent_id=agent_id, agent_type="shipper")
-        self.assertNotIn("繰り返している", self.deny_reason(self.commit(agent_id="a1")))
-        reason = self.deny_reason(self.commit(agent_id="a2"))
-        self.assertIn("テストが落ちたまま commit (2 回目)", reason)
+        self.warn_text(self.commit(agent_id="a1"))
+        self.assertNotIn("繰り返している", self.warn_text(self.commit(agent_id="a2")))
 
 
 class PrecedentTest(HookCase):
