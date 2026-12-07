@@ -415,7 +415,7 @@ def _remaining_written(agent_id):
 def injection_text():
     names = " / ".join(name + ":" for name, _ in report.FIELDS)
     return (
-        "[raiya-plugin 単体の所作] 作業の前に " + str(RULES_PATH) + " を読み、従うこと。\n"
+        "[raiya-plugin 単体の所作] 作業の前に " + str(RULES_PATH) + " を Read ツールで読み、従うこと。\n"
         "このファイルは読むだけ。作業はいまの作業ディレクトリで行い、"
         "規則ファイルのあるディレクトリでコマンドを打たない。\n"
         "最終報告の末尾に次の 3 欄を、この欄名のまま 1 行ずつ書くこと (無ければ「無し」): "
@@ -561,7 +561,7 @@ def _place_problem(payload, tool, tool_input):
         return None
     return (
         f"規則のリポ ({root}) を名指している: {hit}。このリポは読むだけの場所。"
-        f"作業は起動時の作業ディレクトリ ({start}) で行う。規則は Read で読む。"
+        f"作業は起動時の作業ディレクトリ ({start}) で行う。このリポのファイル (規則・.state/reports の報告) は Read ツールで読む。"
         "読むだけのコマンド (grep・wc・git -C <path> log など) は 1 つだけなら通る。"
         "別の場所の値で代えて書くなら、その出所を書く。"
     )

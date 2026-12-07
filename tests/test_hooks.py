@@ -114,6 +114,8 @@ class SubagentStartTest(HookCase):
         self.assertIn("読むだけ", ctx)
         self.assertIn("作業はいまの作業ディレクトリで行い", ctx)
         self.assertIn("規則ファイルのあるディレクトリでコマンドを打たない", ctx)
+        # 規則ファイルを名指した拒否 46 件は、読む道具を名指していない注入文から (2026-12 のログ)。
+        self.assertIn("Read ツールで読み", ctx)
 
     def test_resubmit_note_keeps_body(self):
         self.assertIn("本文", hooks.RESUBMIT_NOTE)
@@ -921,6 +923,8 @@ class PlaceTest(HookCase):
         reason = self.deny_reason(self.bash("cd ~/repos/raiya-plugin && python3 -m unittest discover"))
         self.assertIn(str(self.root), reason)
         self.assertIn("Read", reason)
+        # 前の役の報告 (.state/reports) を Bash で開いて拒否された 20 件 (2026-12 のログ)。報告も Read で読むと言う。
+        self.assertIn(".state/reports の報告) は Read ツールで読む", reason)
         self.assertEqual([(r["event"], r["decision"]) for r in self.log()], [("place", "deny")])
 
     def test_home_variable_absolute_and_symlink_forms_are_denied(self):
