@@ -260,5 +260,33 @@ class TestAgentSources(unittest.TestCase):
             self.assertEqual(os.listdir(tmp), ["agents"])
 
 
+
+class RoleNamesTest(unittest.TestCase):
+    """役の名は 4 か所に別々の字で書いてある。どれか 1 つから漏れた役は、hook では黙って検査の外になる
+    (形式検証 P13・ロードマップ R7。hook は役でない呼び出しに何も出さない = P1)。ここで全部を 1 つと比べる。"""
+
+    def test_every_list_of_role_names_is_the_same(self):
+        from raiya_plugin import hooks
+
+        def ts_roles(path, pattern):
+            m = re.search(pattern, path.read_text(encoding="utf-8"))
+            self.assertIsNotNone(m, path)
+            return sorted(re.findall(r'"([^"]+)"', m.group(1)))
+
+        pi = REPO / "raiya_plugin" / "pi"
+        lists = {
+            "hooks.ROLES": sorted(hooks.ROLES),
+            "pi/core.ts ROLES": ts_roles(pi / "core.ts", r"export const ROLES = \[([^\]]*)\]"),
+            "pi/test/agents.test.ts ROLES": ts_roles(pi / "test" / "agents.test.ts", r"const ROLES = \[([^\]]*)\]"),
+            "tests/test_agents_assemble.py ROLES": sorted(ROLES),
+            "agents/body": sorted(p.stem for p in (SRC / "body").glob("*.md")),
+            "agents/claude": sorted(p.stem for p in (SRC / "claude").glob("*.md")),
+            "agents/pi": sorted(p.stem for p in (SRC / "pi").glob("*.md")),
+            "pi/agents": sorted(p.stem for p in PI_OUT.glob("*.md")),
+        }
+        for name, roles in lists.items():
+            self.assertEqual(roles, lists["hooks.ROLES"], name)
+
+
 if __name__ == "__main__":
     unittest.main()

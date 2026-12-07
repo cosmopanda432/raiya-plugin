@@ -190,5 +190,64 @@ class CommitTest(unittest.TestCase):
         self.assertEqual(rg.record_failed(failed, "pytest a", rg.PASS), ["pytest b"])
 
 
+
+class StateTableTest(unittest.TestCase):
+    """record_run の全数 (状態 3 × 成否 5)。形式検証 P8・ロードマップ R8a。
+    入力の空間を列挙しきるので、この表については証明と同じ強さ。行を変えるなら設計書 (対治 B15) が先。"""
+
+    TABLE = {
+        rg.OPEN:   {rg.PASS: rg.UNSEEN, rg.FAIL: rg.OK, rg.FAILED_UNKNOWN: rg.OK, rg.MASKED: rg.OK, None: rg.OPEN},
+        rg.OK:     {rg.PASS: rg.OK, rg.FAIL: rg.OK, rg.FAILED_UNKNOWN: rg.OK, rg.MASKED: rg.OK, None: rg.OK},
+        rg.UNSEEN: {rg.PASS: rg.UNSEEN, rg.FAIL: rg.OK, rg.FAILED_UNKNOWN: rg.OK, rg.MASKED: rg.UNSEEN, None: rg.UNSEEN},
+    }
+
+    def test_every_state_and_outcome(self):
+        self.assertEqual(len([1 for row in self.TABLE.values() for _ in row]), 15)
+        for status, row in self.TABLE.items():
+            for outcome, expected in row.items():
+                with self.subTest(status=status, outcome=outcome):
+                    state = {"tests": {"t/test_a.py": status}}
+                    once = rg.record_run(state, outcome)
+                    self.assertEqual(once, {"tests": {"t/test_a.py": expected}})
+                    # 同じ成否を重ねても結果は同じ。
+                    self.assertEqual(rg.record_run(once, outcome), once)
+
+    def test_other_outcomes_behave_like_none(self):
+        for outcome in (rg.PLAIN, rg.LOOSE, "x", 0):
+            for status in self.TABLE:
+                self.assertEqual(rg.record_run({"tests": {"t/test_a.py": status}}, outcome),
+                                 {"tests": {"t/test_a.py": status}}, (status, outcome))
+
+
+class KnownLimitsTest(unittest.TestCase):
+    """今の挙動を固定する。どれも直さないと決めた限定で (ロードマップ R12〜R14)、README の「止めきれないもの」に書いてある。
+    ここが落ちたら、挙動を変えたということなので、README と設計書の限定も一緒に直す。"""
+
+    def test_failed_list_forgets_the_oldest_after_twenty(self):
+        # 形式検証 P9・R14: 21 本目の別のコマンドが落ちると、最も古いものは通るのを観ないまま外れる。
+        failed = []
+        for i in range(1, rg.FAILED_MAX + 3):
+            failed = rg.record_failed(failed, f"pytest t{i}", rg.FAIL)
+        self.assertEqual(rg.FAILED_MAX, 20)
+        self.assertEqual(len(failed), 20)
+        self.assertEqual(failed[0], "pytest t3")
+        self.assertNotIn("pytest t1", failed)
+
+    def test_paren_inside_quotes_reads_as_a_commit(self):
+        # 形式検証 P7・R12: 引用符の中の `(` でも区切るので、読むだけのコマンドが commit に当たる (警告だけ)。
+        self.assertTrue(rg.is_git_commit("grep '(git commit -m x' README.md"))
+
+    def test_commits_the_gate_does_not_see(self):
+        # 形式検証 P10・R15: git の語で始まらない呼び出しは commit と読まない (警告が出ない)。
+        for cmd in ("/usr/bin/git commit -m x", "sh -c 'git commit -m x'", "xargs git commit -m",
+                    'G=git; $G commit -m x', "echo x | xargs -I{} git commit -m {}"):
+            self.assertFalse(rg.is_git_commit(cmd), cmd)
+
+    def test_a_failed_prefix_counts_as_a_failed_test(self):
+        # 形式検証 P8・R13: `cd` で落ちてテストが走っていなくても、コマンドはテストの実行と読み、失敗は FAIL。
+        self.assertEqual(rg.classify_command("cd /no-such-dir && pytest"), rg.PLAIN)
+        self.assertTrue(rg.is_failed_run("Exit code 1\nbash: cd: /no-such-dir: No such file or directory", False))
+
+
 if __name__ == "__main__":
     unittest.main()

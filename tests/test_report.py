@@ -91,5 +91,16 @@ class IsNoneTest(unittest.TestCase):
             self.assertFalse(report.is_none(s), s)
 
 
+
+class NoneWordsLimitTest(unittest.TestCase):
+    def test_other_ways_of_saying_none_are_not_none(self):
+        # 形式検証 P11・ロードマップ R15 (直さない): 「無し」は語の一覧に全体が合うものだけ。
+        # これらは「無し」と読まず、印と path の照合をせずに通す (README の「止めきれないもの」)。
+        for s in ("該当なし", "ありません", "無しです", "特になし。ただし tmp/x.py"):
+            self.assertFalse(report.is_none(s), s)
+        for s in ("無し", "なし", "特に無し", "None", "N/A"):
+            self.assertTrue(report.is_none(s), s)
+
+
 if __name__ == "__main__":
     unittest.main()

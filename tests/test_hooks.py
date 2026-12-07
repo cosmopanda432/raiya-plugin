@@ -1006,6 +1006,31 @@ class PlaceTest(HookCase):
         self.assertTrue((root / "raiya_plugin" / "hooks.py").is_file())
 
 
+    # 以下 2 つは今の挙動を固定する (形式検証 P5・P7、ロードマップ R8b)。README の場所の門の行に書いてある。
+    def test_link_inside_the_clone_pointing_outside_is_not_checked(self):
+        # P5: 実体 path で比べるので、clone の中にあって外を指すリンクの先は対象外 (この開発機の docs/ の形)。
+        outside = self.tmp / "elsewhere"
+        outside.mkdir()
+        (self.root / "docs").symlink_to(outside)
+        self.start(cwd=self.work, agent_type="builder")
+        for tool in ("Write", "Edit"):
+            self.assertEqual(self.write(tool, self.root / "docs" / "x.md"), (0, None), tool)
+        self.assertEqual(self.bash(f"touch {self.root}/docs/x.md"), (0, None))
+        # 比べ: clone の中の実体には拒否する。
+        self.deny_reason(self.write("Write", self.root / "raiya_plugin" / "x.md"))
+
+    def test_place_is_checked_before_description(self):
+        # P7: 場所と description の両方に当たる Bash は、場所の理由で拒否する (順序が仕様)。
+        self.start(cwd=self.work, agent_type="qa-reviewer")
+        result = run("pre_tool_use", {"agent_type": "qa-reviewer", "agent_id": "a1", "session_id": "s1",
+                                      "cwd": str(self.work), "tool_name": "Bash",
+                                      "tool_input": {"command": f"touch {self.root}/x"}})
+        reason = self.deny_reason(result)
+        self.assertIn(str(self.root), reason)
+        self.assertNotIn("description", reason)
+        self.assertEqual([(r["event"], r["decision"]) for r in self.log()], [("place", "deny")])
+
+
 class WrittenTest(HookCase):
     """単体 5-6・§6.1 (G18)。役の Bash の間に規則のリポに増えた・変わった path を役に返す (対治設計書 B19)。"""
 
@@ -1315,3 +1340,48 @@ class ReportFileTest(HookCase):
                 self.deny_reason(self.handback(body, agent_id=agent_id))  # 1 回目は差し戻し、2 回目は上限で通す
                 self.assertEqual(self.handback(body, agent_id=agent_id), (0, None))
                 self.assertFalse(self.report_path(agent_id).exists())
+
+
+
+class KnownLimitsTest(HookCase):
+    """hook を通した今の挙動を固定する (ロードマップ R8b)。どれも直さないと決めた限定で、README の「止めきれないもの」か
+    場所の門の行に書いてある。ここが落ちたら挙動を変えたということなので、README と設計書の限定も一緒に直す。"""
+
+    post = RedGreenTest.post
+    write = RedGreenTest.write
+    passed = RedGreenTest.passed
+
+    def test_unrelated_bash_failure_clears_the_order_check(self):
+        # 形式検証 P8・R13: テストに触れない Bash の失敗 (MASKED) は、まだ実行を観ていないテストを OK にする。
+        self.start()
+        self.write("/r/tests/test_a.py")
+        self.post("post_tool_use_failure", "Bash", {"command": "false", "description": "x"},
+                  error="Exit code 1", is_interrupt=False)
+        self.passed()
+        self.assertEqual(self.handback(GOOD), (0, None))
+
+    def test_failed_cd_prefix_counts_as_red(self):
+        # 形式検証 P8・R13: `cd` で落ちてテストは走っていないが、「落ちるのを観た」に数える。
+        self.start()
+        self.write("/r/tests/test_a.py")
+        self.post("post_tool_use_failure", "Bash", {"command": "cd /no-such-dir && pytest", "description": "t"},
+                  error="Exit code 1\nbash: cd: /no-such-dir: No such file or directory", is_interrupt=False)
+        self.passed()
+        self.assertEqual(self.handback(GOOD), (0, None))
+
+    def test_quoted_paren_warns_a_shipper_that_is_not_committing(self):
+        # 形式検証 P7・R12: 読むだけのコマンドでも、引用符の中に `(git commit` があれば警告が出る (止めない)。
+        self.start(agent_type="shipper")
+        result = run("pre_tool_use", {"agent_type": "shipper", "agent_id": "a1", "session_id": "s1",
+                                      "cwd": str(self.tmp), "tool_name": "Bash",
+                                      "tool_input": {"command": "grep '(git commit -m x' README.md",
+                                                     "description": "探す"}})
+        self.warn_text(result)
+
+    def test_absolute_path_git_commit_gets_no_warning(self):
+        # 形式検証 P10・R15: 通る実行を観ていない commit でも、絶対 path の git には警告が出ない。
+        self.start(agent_type="shipper")
+        result = run("pre_tool_use", {"agent_type": "shipper", "agent_id": "a1", "session_id": "s1",
+                                      "cwd": str(self.tmp), "tool_name": "Bash",
+                                      "tool_input": {"command": "/usr/bin/git commit -m x", "description": "commit"}})
+        self.assertEqual(result, (0, None))
