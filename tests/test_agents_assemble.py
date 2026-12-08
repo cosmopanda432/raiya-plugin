@@ -261,6 +261,14 @@ class TestAgentSources(unittest.TestCase):
 
 
 
+class BuilderRewriteTest(unittest.TestCase):
+    def test_rewriting_a_test_after_red_restarts_from_red(self):
+        # 群れ §4.5 の 03 (案 C2。T0848_001:49「謂先決定彼，後復變改為性」)。hook (案 C1) は待ち。
+        failure = "\n".join(section((SRC / "body" / "builder.md").read_text(encoding="utf-8"), "失敗分岐"))
+        self.assertIn("落ちるのを観たあとで、テストを書き換えた", failure)
+        self.assertIn("手順 3 (落ちるのを観る) からやり直す", failure)
+
+
 class RoleNamesTest(unittest.TestCase):
     """役の名は 4 か所に別々の字で書いてある。どれか 1 つから漏れた役は、hook では黙って検査の外になる
     (形式検証 P13・ロードマップ R7。hook は役でない呼び出しに何も出さない = P1)。ここで全部を 1 つと比べる。"""
