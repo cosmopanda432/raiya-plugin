@@ -77,6 +77,13 @@ class LeaderSkillFormat(unittest.TestCase):
         self.assertIn("builder へ渡す前に、利用者に示して OK を得る", "\n".join(section(self.body, "順序付き手順")))
         self.assertIn("利用者が計画に OK を出さない・直しを求めた: builder を起動しない。", "\n".join(section(self.body, "失敗分岐")))
 
+    def test_parallel_builders_are_isolated(self):
+        # 群れ §4.5 の 07 (案 B。T0866_004:196「師自私記，勿令差錯」。反する行 T1558_018:40 があるので、最後は 1 つにまとめる)。
+        steps = "\n".join(section(self.body, "順序付き手順"))
+        self.assertIn('どれにも Agent の `isolation: "worktree"` を付け', steps)
+        self.assertIn("触るファイルが重なる仕事は並べずに順に起動する", steps)
+        self.assertIn("1 つの枝にまとめ", "\n".join(section(self.body, "各段の確認")))
+
     def test_no_absolute_paths(self):
         self.assertNotIn("/home/", SKILL.read_text(encoding="utf-8"))
 
