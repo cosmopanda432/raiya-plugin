@@ -72,6 +72,11 @@ class LeaderSkillFormat(unittest.TestCase):
         for s in SHARED:
             self.assertNotIn(s, hooks, "hook が起動した側に足す処理は消した (2026-11-18)")
 
+    def test_waits_for_the_users_ok_on_a_plan(self):
+        # 群れ §4.5 の 02 (案 A。T0848_007:82「請白真言所修業」「智者蒙師許可已」)。
+        self.assertIn("builder へ渡す前に、利用者に示して OK を得る", "\n".join(section(self.body, "順序付き手順")))
+        self.assertIn("利用者が計画に OK を出さない・直しを求めた: builder を起動しない。", "\n".join(section(self.body, "失敗分岐")))
+
     def test_no_absolute_paths(self):
         self.assertNotIn("/home/", SKILL.read_text(encoding="utf-8"))
 
