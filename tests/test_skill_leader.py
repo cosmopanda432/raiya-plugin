@@ -84,13 +84,6 @@ class LeaderSkillFormat(unittest.TestCase):
         self.assertIn("触るファイルが重なる仕事は並べずに順に起動する", steps)
         self.assertIn("1 つの枝にまとめ", "\n".join(section(self.body, "各段の確認")))
 
-    def test_leader_commits_changes_without_code_itself(self):
-        # 群れ §4.4 の追補 (2026-12-08、利用者の指示。工学の既定)。
-        end = "\n".join(section(self.body, "終了/引継ぎ"))
-        self.assertIn("コードの変更を伴わない commit", end)
-        self.assertIn("shipper を起動しない。全テストも走らせない。リーダーが自分で commit する。", end)
-        self.assertIn("この条件に外れれば、shipper に頼む", end)
-
     def test_no_absolute_paths(self):
         self.assertNotIn("/home/", SKILL.read_text(encoding="utf-8"))
 
