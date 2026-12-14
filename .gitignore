@@ -9,3 +9,4 @@ venv/
 docs
 data
 AGENTS.md
+.claude/
